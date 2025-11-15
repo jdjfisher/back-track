@@ -11,14 +11,21 @@ fn handle_client(mut stream: UnixStream, shared_state: Arc<Mutex<String>>) {
     let cmd = String::from_utf8_lossy(&buf[..n]).to_string();
 
     match cmd.as_str() {
-        "save" => {
-            // Dump current ring buffer to file (placeholder)
-            *shared_state.lock().unwrap() = "saved".into();
-            stream.write_all(b"OK saved").unwrap();
+        "" => {
+            return;
+        }
+        "stop" => {
+            stream.write_all(b"OK stopping").unwrap();
+            std::process::exit(0);
         }
         "status" => {
             let st = shared_state.lock().unwrap().clone();
             stream.write_all(st.as_bytes()).unwrap();
+        }
+        "save" => {
+            // Dump current ring buffer to file (placeholder)
+            *shared_state.lock().unwrap() = "saved".into();
+            stream.write_all(b"OK saved").unwrap();
         }
         _ => {
             stream.write_all(b"ERR unknown command").unwrap();
