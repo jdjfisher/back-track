@@ -1,11 +1,18 @@
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::io::{Read, Write};
+use backtrack::{BUFFER_DURATION_SECS, SOCKET_PATH};
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use std::collections::VecDeque;
 use std::fs;
-use std::thread;
+use std::io::{Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::{Arc, Mutex};
-use backtrack::SOCKET_PATH;
+use std::thread;
 
-fn handle_client(mut stream: UnixStream, shared_state: Arc<Mutex<String>>) {
+type AudioBuffer = VecDeque<f32>;
+
+// This is an assumption for now
+const SAMPLE_RATE: usize = 44100;
+
+fn handle_client(mut stream: UnixStream, ring_buffer: Arc<Mutex<AudioBuffer>>) {
     let mut buf = [0u8; 256];
     let n = stream.read(&mut buf).unwrap();
     let cmd = String::from_utf8_lossy(&buf[..n]).to_string();
@@ -19,17 +26,73 @@ fn handle_client(mut stream: UnixStream, shared_state: Arc<Mutex<String>>) {
             std::process::exit(0);
         }
         "status" => {
-            let st = shared_state.lock().unwrap().clone();
-            stream.write_all(st.as_bytes()).unwrap();
+            let buffer_len = {
+                let st = ring_buffer.lock().unwrap();
+                st.len()
+            };
+            let seconds_captured = buffer_len as f32 / SAMPLE_RATE as f32;
+            let status_msg = format!(
+                "OK running, buffer size: {} samples, time captured: {:.2} seconds",
+                buffer_len, seconds_captured
+            );
+            stream.write_all(status_msg.as_bytes()).unwrap();
         }
         "save" => {
-            // Dump current ring buffer to file (placeholder)
-            *shared_state.lock().unwrap() = "saved".into();
+            save_audio(ring_buffer.clone());
             stream.write_all(b"OK saved").unwrap();
         }
         _ => {
             stream.write_all(b"ERR unknown command").unwrap();
         }
+    }
+}
+
+fn save_audio(ring_buffer: Arc<Mutex<AudioBuffer>>) {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 44100,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+
+    let mut writer = hound::WavWriter::create("backtrack_output.wav", spec).unwrap();
+
+    let buf = ring_buffer.lock().unwrap();
+    for &sample in buf.iter() {
+        let scaled_sample = (sample * i16::MAX as f32) as i16;
+        writer.write_sample(scaled_sample).unwrap();
+    }
+
+    writer.finalize().unwrap();
+}
+
+fn capture_audio(ring_buffer: Arc<Mutex<AudioBuffer>>, max_samples: usize) {
+    let host = cpal::default_host();
+    let device = host
+        .default_input_device()
+        .expect("no input device available");
+    let config = device.default_input_config().unwrap();
+
+    let err_fn = |err| eprintln!("an error occurred on stream: {}", err);
+
+    let data_fn = move |data: &[f32], _: &cpal::InputCallbackInfo| {
+        let mut buf = ring_buffer.lock().unwrap();
+        for &sample in data {
+            if buf.len() == max_samples {
+                buf.pop_front(); // remove oldest
+            }
+            buf.push_back(sample); // add newest
+        }
+    };
+
+    let stream = device
+        .build_input_stream(&config.config(), data_fn, err_fn, None)
+        .unwrap();
+
+    stream.play().unwrap();
+
+    loop {
+        thread::sleep(std::time::Duration::from_secs(1));
     }
 }
 
@@ -43,14 +106,20 @@ fn main() {
 
     println!("daemon running: {}", socket_path);
 
-    // This will later hold your ring buffer or recorder state.
-    let shared_state = Arc::new(Mutex::new("ready".into()));
+    let max_samples = SAMPLE_RATE * BUFFER_DURATION_SECS;
+    let ring_buffer = Arc::new(Mutex::new(VecDeque::with_capacity(max_samples)));
+
+    // Start audio capture thread
+    {
+        let st = ring_buffer.clone();
+        thread::spawn(move || capture_audio(st, max_samples));
+    }
 
     for stream in listener.incoming() {
         match stream {
             Ok(stream) => {
-                let st = shared_state.clone();
-                thread::spawn(|| handle_client(stream, st));
+                let st = ring_buffer.clone();
+                thread::spawn(move || handle_client(stream, st));
             }
             Err(e) => eprintln!("client failed: {}", e),
         }

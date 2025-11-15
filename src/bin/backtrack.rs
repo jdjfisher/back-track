@@ -1,13 +1,13 @@
-use std::os::unix::net::UnixStream;
-use std::io::{Read, Write};
-use clap::{Parser, Subcommand};
 use backtrack::SOCKET_PATH;
+use clap::{Parser, Subcommand};
+use std::io::{Read, Write};
+use std::os::unix::net::UnixStream;
 
 #[derive(Parser)]
 #[command(name = "backtrack")]
 struct Cli {
     #[command(subcommand)]
-    command: Command
+    command: Command,
 }
 
 #[derive(Subcommand)]
@@ -39,8 +39,8 @@ fn main() {
 }
 
 fn send_command(cmd: &str) {
-    let mut stream = UnixStream::connect(SOCKET_PATH)
-        .expect("daemon not running. start backtrackd first");
+    let mut stream =
+        UnixStream::connect(SOCKET_PATH).expect("daemon not running. start backtrackd first");
     stream.write_all(cmd.as_bytes()).unwrap();
 
     let mut buf = [0u8; 256];
@@ -54,9 +54,9 @@ fn start_daemon() {
         return;
     }
 
-   std::process::Command::new("backtrackd")
-       .spawn()
-       .expect("failed to start backtrackd");
+    std::process::Command::new("backtrackd")
+        .spawn()
+        .expect("failed to start backtrackd");
 
     println!("backtrackd started");
 }
