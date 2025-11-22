@@ -53,7 +53,7 @@ fn handle_client(mut stream: UnixStream, capture: Option<Capture>) {
                 return;
             }
             Some(capture) => {
-                let float_buf = capture.unwrap().ring_buffer.clone();
+                let float_buf = capture.ring_buffer.clone();
                 let byte_buf = f32_to_byte_vec(&float_buf);
                 stream.write_all(&byte_buf).unwrap();
             }
