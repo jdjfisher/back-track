@@ -1,4 +1,4 @@
-use backtrack::{BUFFER_DURATION_SECS, SOCKET_PATH};
+use backtrack::CONFIG;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::collections::VecDeque;
 use std::fs;
@@ -105,7 +105,7 @@ fn save_audio(capture: Capture) {
 fn capture_audio(shared_capture: SharedCapture) {
     let host = cpal::default_host();
 
-    let device_name = "HELIX Adio";
+    let device_name = CONFIG.input_device_name.as_str();
 
     let device = host
         .input_devices()
@@ -116,7 +116,7 @@ fn capture_audio(shared_capture: SharedCapture) {
     let config = device.default_input_config().unwrap();
     let sample_rate = config.sample_rate().0 as usize;
     let channels = config.channels() as usize;
-    let max_samples = BUFFER_DURATION_SECS * sample_rate;
+    let max_samples = CONFIG.buffer_duration_secs * sample_rate;
 
     let err_fn = |err| eprintln!("an error occurred on stream: {}", err);
 
@@ -161,12 +161,14 @@ fn capture_audio(shared_capture: SharedCapture) {
 }
 
 fn main() {
+    let socket_path = CONFIG.socket_path.as_str();
+
     // Remove old socket if it exists
-    let _ = fs::remove_file(SOCKET_PATH);
+    let _ = fs::remove_file(socket_path);
 
-    let listener = UnixListener::bind(SOCKET_PATH).expect("Failed to bind socket");
+    let listener = UnixListener::bind(socket_path).expect("Failed to bind socket");
 
-    println!("daemon running: {}", SOCKET_PATH);
+    println!("daemon running: {}", socket_path);
 
     let shared_capture = Arc::new(Mutex::new(None));
 

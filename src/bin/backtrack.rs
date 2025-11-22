@@ -1,4 +1,4 @@
-use backtrack::SOCKET_PATH;
+use backtrack::CONFIG;
 use clap::{Parser, Subcommand};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::io::{Read, Write};
@@ -68,8 +68,8 @@ fn send_command_and_print_response(cmd: &str) {
 }
 
 fn send_command(cmd: &str) -> UnixStream {
-    let mut stream =
-        UnixStream::connect(SOCKET_PATH).expect("daemon not running. start backtrackd first");
+    let mut stream = UnixStream::connect(CONFIG.socket_path.clone())
+        .expect("daemon not running. start backtrackd first");
     stream.write_all(cmd.as_bytes()).unwrap();
     stream
 }
@@ -129,7 +129,7 @@ fn play_audio(samples: Vec<f32>) {
 }
 
 fn start_daemon() {
-    if UnixStream::connect(SOCKET_PATH).is_ok() {
+    if UnixStream::connect(CONFIG.socket_path.clone()).is_ok() {
         println!("backtrackd already running");
         return;
     }
