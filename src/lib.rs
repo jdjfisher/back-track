@@ -21,6 +21,18 @@ fn config_path() -> std::path::PathBuf {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Config {
     pub socket_path: String,
+    pub capture: CaptureConfig,
+    pub playback: PlaybackConfig,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct PlaybackConfig {
+    pub volume: f32,
+    pub output_device_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct CaptureConfig {
     pub buffer_duration_secs: usize,
     pub input_device_name: String,
     pub input_reconnect_secs: u64,
@@ -28,9 +40,15 @@ pub struct Config {
 
 static DEFAULT_CONFIG: &str = r#"
 socket_path = "/tmp/back-track.sock"
+
+[capture]
 buffer_duration_secs = 10
 input_device_name = "HELIX Audio"
 input_reconnect_secs = 5
+
+[playback]
+volume = 1.0
+# output_device_name = ""
 "#;
 
 impl Config {
@@ -45,6 +63,8 @@ impl Config {
             );
             fs::write(&path, DEFAULT_CONFIG).expect("Failed to write default config");
         }
+
+        println!("Loading config from {:?}", path);
 
         // Load and deserialize
         config_crate::Config::builder()

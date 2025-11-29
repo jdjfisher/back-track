@@ -82,9 +82,20 @@ fn read_text_response(stream: &mut UnixStream) -> String {
 
 fn play_audio(samples: Vec<f32>) {
     let host = cpal::default_host();
-    let device = host
-        .default_output_device()
-        .expect("no output device available");
+
+    let device_name = CONFIG.playback.output_device_name.clone();
+
+    let device = match device_name {
+        Some(ref name) => host
+            .output_devices()
+            .unwrap()
+            .find(|d| d.name().map(|n| n == *name).unwrap_or(false))
+            .expect("specified output device not found"),
+        None => host
+            .default_output_device()
+            .expect("no default output device available"),
+    };
+
     let config = device.default_output_config().unwrap();
     let sample_rate = config.sample_rate().0 as usize;
     let channels = config.channels() as usize;
@@ -99,8 +110,10 @@ fn play_audio(samples: Vec<f32>) {
             move |output: &mut [f32], _| {
                 for frame in output.chunks_mut(channels) {
                     if let Some(s) = audio_iter.next() {
+                        let scaled_sample = s * CONFIG.playback.volume;
+
                         for sample in frame.iter_mut() {
-                            *sample = s; // duplicate mono to all channels
+                            *sample = scaled_sample; // duplicate mono to all channels
                         }
                     } else {
                         for sample in frame.iter_mut() {

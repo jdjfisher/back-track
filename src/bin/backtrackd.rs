@@ -112,11 +112,13 @@ fn try_capture_audio(shared_capture: SharedCapture) {
             }
         }
 
+        let reconnect_secs = CONFIG.capture.input_reconnect_secs;
+
         eprintln!(
             "Reconnecting to input device in {} seconds...",
-            CONFIG.input_reconnect_secs
+            reconnect_secs
         );
-        thread::sleep(std::time::Duration::from_secs(CONFIG.input_reconnect_secs));
+        thread::sleep(Duration::from_secs(reconnect_secs));
     }
 }
 
@@ -124,7 +126,7 @@ fn try_capture_audio(shared_capture: SharedCapture) {
 fn capture_audio(shared_capture: SharedCapture) {
     let host = cpal::default_host();
 
-    let device_name = CONFIG.input_device_name.as_str();
+    let device_name = CONFIG.capture.input_device_name.as_str();
 
     let device = host
         .input_devices()
@@ -135,7 +137,7 @@ fn capture_audio(shared_capture: SharedCapture) {
     let config = device.default_input_config().unwrap();
     let sample_rate = config.sample_rate().0 as usize;
     let channels = config.channels() as usize;
-    let max_samples = CONFIG.buffer_duration_secs * sample_rate;
+    let max_samples = CONFIG.capture.buffer_duration_secs * sample_rate;
 
     let stream_active = Arc::new(AtomicBool::new(true));
     let stream_active_clone = stream_active.clone();
