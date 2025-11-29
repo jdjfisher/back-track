@@ -23,12 +23,14 @@ pub struct Config {
     pub socket_path: String,
     pub buffer_duration_secs: usize,
     pub input_device_name: String,
+    pub input_reconnect_secs: u64,
 }
 
 static DEFAULT_CONFIG: &str = r#"
 socket_path = "/tmp/back-track.sock"
 buffer_duration_secs = 10
-input_device_name = "default"
+input_device_name = "HELIX Audio"
+input_reconnect_secs = 5
 "#;
 
 impl Config {

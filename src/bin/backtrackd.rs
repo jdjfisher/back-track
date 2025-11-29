@@ -4,8 +4,10 @@ use std::collections::VecDeque;
 use std::fs;
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 #[derive(Clone)]
 struct Capture {
@@ -101,7 +103,24 @@ fn save_audio(capture: Capture) {
     writer.finalize().unwrap();
 }
 
-// TODO: Handle when device is not available
+fn try_capture_audio(shared_capture: SharedCapture) {
+    loop {
+        match std::panic::catch_unwind(|| capture_audio(shared_capture.clone())) {
+            Ok(_) => {}
+            Err(e) => {
+                eprintln!("Audio capture thread panicked: {:?}", e);
+            }
+        }
+
+        eprintln!(
+            "Reconnecting to input device in {} seconds...",
+            CONFIG.input_reconnect_secs
+        );
+        thread::sleep(std::time::Duration::from_secs(CONFIG.input_reconnect_secs));
+    }
+}
+
+// TODO: Throw proper errors instead of panicking
 fn capture_audio(shared_capture: SharedCapture) {
     let host = cpal::default_host();
 
@@ -118,7 +137,13 @@ fn capture_audio(shared_capture: SharedCapture) {
     let channels = config.channels() as usize;
     let max_samples = CONFIG.buffer_duration_secs * sample_rate;
 
-    let err_fn = |err| eprintln!("an error occurred on stream: {}", err);
+    let stream_active = Arc::new(AtomicBool::new(true));
+    let stream_active_clone = stream_active.clone();
+
+    let err_fn = move |err| {
+        eprintln!("Stream error: {err}");
+        stream_active_clone.store(false, Ordering::SeqCst);
+    };
 
     let data_fn = move |data: &[f32], _: &cpal::InputCallbackInfo| {
         let mut capture = shared_capture.lock().unwrap();
@@ -155,8 +180,8 @@ fn capture_audio(shared_capture: SharedCapture) {
         device_name, sample_rate
     );
 
-    loop {
-        thread::sleep(std::time::Duration::from_secs(1));
+    while stream_active.load(Ordering::SeqCst) {
+        thread::sleep(Duration::from_millis(200));
     }
 }
 
@@ -175,7 +200,7 @@ fn main() {
     // Start audio capture thread
     {
         let capture_clone = shared_capture.clone();
-        thread::spawn(move || capture_audio(capture_clone));
+        thread::spawn(move || try_capture_audio(capture_clone));
     }
 
     // Handle incoming client connections
